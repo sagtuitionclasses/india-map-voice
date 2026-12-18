@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SAG Map Voice Recorder</title>
+<style>
+:root{font-family:Arial,sans-serif;color:#172554;background:#f4f7fb}
+body{margin:0;padding:24px}.card{max-width:680px;margin:30px auto;background:white;border:1px solid #dbe3ef;border-radius:16px;padding:24px;box-shadow:0 8px 28px #1e3a8a12}
+h1{font-size:24px;margin-top:0}p{line-height:1.5;color:#475569}
+button{border:0;border-radius:9px;padding:12px 18px;margin:6px 6px 6px 0;font-weight:700;cursor:pointer;background:#3158c9;color:white}
+button.secondary{background:#e8edff;color:#1e3a8a}button:disabled{opacity:.45;cursor:not-allowed}
+#status{padding:12px;background:#f1f5f9;border-radius:9px;margin-top:14px;white-space:pre-wrap}
+audio{width:100%;margin-top:14px} .small{font-size:13px}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>🎙️ SAG India Map Voice Recorder</h1>
+<p>Allow microphone access, record your state lesson, listen to it, then send it back to the SAG Admin page.</p>
+<div>
+<button id="start">● Start recording</button>
+<button id="stop" disabled>■ Stop</button>
+<button id="send" class="secondary" disabled>Save recording to SAG Admin</button>
+</div>
+<audio id="preview" controls hidden></audio>
+<div id="status">Ready. Click “Start recording” and allow microphone access when Chrome asks.</div>
+<p class="small">Keep the SAG Admin tab open. After recording, click “Save recording to SAG Admin”.</p>
+</div>
+<script>
+const startBtn=document.getElementById('start');
+const stopBtn=document.getElementById('stop');
+const sendBtn=document.getElementById('send');
+const statusBox=document.getElementById('status');
+const preview=document.getElementById('preview');
+let recorder=null,stream=null,chunks=[],recordedBlob=null,objectUrl=null;
+function status(t){statusBox.textContent=t;}
+startBtn.addEventListener('click',async()=>{
+ try{
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia) throw new Error('This browser context does not support microphone capture. Open this page in Chrome using its https:// URL.');
+  stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  chunks=[];
+  const options=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?{mimeType:'audio/webm;codecs=opus'}:{};
+  recorder=new MediaRecorder(stream,options);
+  recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
+  recorder.onerror=e=>status('Recording error: '+(e.error?.message||'unknown error'));
+  recorder.onstop=()=>{
+   recordedBlob=new Blob(chunks,{type:recorder.mimeType||'audio/webm'});
+   if(objectUrl)URL.revokeObjectURL(objectUrl);
+   objectUrl=URL.createObjectURL(recordedBlob);
+   preview.src=objectUrl;preview.hidden=false;sendBtn.disabled=false;
+   status('Recording ready ('+Math.round(recordedBlob.size/1024)+' KB). Listen to it, then click Save recording to SAG Admin.');
+   if(stream)stream.getTracks().forEach(t=>t.stop());
+  };
+  recorder.start();
+  startBtn.disabled=true;stopBtn.disabled=false;sendBtn.disabled=true;
+  status('Recording… speak now.');
+ }catch(e){
+  let msg=e.name==='NotAllowedError'?'Microphone permission was denied. In Chrome site settings, allow microphone for this GitHub Pages site.':
+   e.name==='NotFoundError'?'No microphone was found. Select the Microphone Array in Windows Sound settings.':
+   e.name==='NotReadableError'?'The microphone is busy in another app. Close other apps using it and try again.':
+   e.message||String(e);
+  status('Could not start recording: '+msg);
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  startBtn.disabled=false;stopBtn.disabled=true;
+ }
+});
+stopBtn.addEventListener('click',()=>{
+ if(recorder&&recorder.state!=='inactive')recorder.stop();
+ startBtn.disabled=false;stopBtn.disabled=true;
+});
+sendBtn.addEventListener('click',async()=>{
+ if(!recordedBlob)return;
+ if(!window.opener||window.opener.closed){status('SAG Admin window was not found. Keep Admin open and launch this recorder from its Record button.');return;}
+ try{
+  sendBtn.disabled=true;status('Sending recording to SAG Admin…');
+  const dataUrl=await new Promise((resolve,reject)=>{
+   const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(recordedBlob);
+  });
+  window.opener.postMessage({type:'SAG_MAP_VOICE_AUDIO',audioDataUrl:dataUrl,audioMime:recordedBlob.type||'audio/webm'},'*');
+  status('Recording sent to SAG Admin. Return to the Admin tab and click its Save / Update State Lesson button.');
+ }catch(e){sendBtn.disabled=false;status('Could not send recording: '+(e.message||e));}
+});
+window.addEventListener('beforeunload',()=>{if(stream)stream.getTracks().forEach(t=>t.stop());if(objectUrl)URL.revokeObjectURL(objectUrl);});
+</script>
+</body>
+</html>
